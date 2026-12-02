@@ -35,6 +35,42 @@ Requirement (NL) + optional thread_id
 
 ---
 
+## Directory Structure (M1 Target Layout)
+
+```text
+flint/
+├── README.md
+├── .gitignore                      # Ignores .venv, .env, caches & build artifacts
+├── .python-version                 # Pins Python 3.12 for uv
+├── pyproject.toml                  # Locked dependencies & ruff/pytest config
+├── uv.lock                         # Reproducible dependency lockfile
+├── .env.example                    # FLINT_* provider keys & LangSmith tracing vars
+├── .github/workflows/ci.yml        # Automated ruff + offline pytest CI checks
+├── docs/                           # Project plan, sprint plan workbook & reference docs
+├── src/
+│   └── flint/
+│       ├── __init__.py
+│       ├── config.py               # Centralized env settings & limits (pydantic-settings)
+│       ├── schemas.py              # Shared PipelineSpec & API request/response contracts
+│       ├── prompts.py              # Spec parsing, PySpark codegen & repair templates
+│       ├── llm.py                  # LangChain model factory, fallback & token callback
+│       ├── validators.py           # Python AST & AST-walk PySpark static safety checks
+│       ├── graph.py                # LangGraph StateGraph (parse → generate → validate ↺ repair)
+│       └── api/
+│           ├── __init__.py
+│           ├── main.py             # FastAPI app, CORS & global error handlers
+│           └── routes.py           # Core: /health, /generate | Stretch: /generate/stream, /history
+└── tests/
+    ├── conftest.py                 # Shared pytest fixtures & mocked graph/client setup
+    ├── test_schemas.py             # Offline PipelineSpec & request/thread_id validation tests
+    ├── test_validators.py          # Offline AST syntax & safety validator unit tests
+    ├── test_graph.py               # Offline graph routing, dry_run & repair-cap tests
+    ├── test_api.py                 # Offline FastAPI contract, error & SSE tests
+    └── test_golden_prompts.py      # 5–10 live golden NL prompts + multi-turn refinement test
+```
+
+---
+
 ## Local Setup (`uv` + Project `.venv`)
 
 All dependencies are installed strictly inside a project-local `.venv/` (never globally). `uv` automatically reads `.python-version` (`3.12`) and `uv.lock` so both environments match identically.
