@@ -1,0 +1,42 @@
+[project]
+name = "flint"
+version = "0.1.0"
+description = "Flint — Sparking Production Pipelines from Intent"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi>=0.115,<0.116",
+    "langchain>=0.3,<0.4",
+    "langchain-anthropic>=0.3,<0.4",
+    "langchain-google-genai>=2,<3",
+    "langchain-openai>=0.3,<0.4",
+    "langgraph>=0.3,<0.4",
+    "pydantic>=2.10,<2.11",
+    "pydantic-settings>=2.7,<3",
+    "uvicorn[standard]>=0.32,<0.33",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13.0"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+markers = [
+    "integration: live LLM golden prompt tests (excluded from offline CI)",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28,<1",
+    "pytest>=8.3,<9",
+    "pytest-asyncio>=0.24,<1",
+    "ruff>=0.8,<1",
+]
