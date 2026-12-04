@@ -11,7 +11,7 @@ def get_llm(schema=None):
         timeout=settings.llm_timeout_seconds,
     )
     if schema is not None:
-        primary = schema.with_structured_output(schema)
+        primary = primary.with_structured_output(schema)
 
     if not settings.fallback_model:
         return primary
