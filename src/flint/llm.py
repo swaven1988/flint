@@ -11,7 +11,14 @@ def get_llm(schema=None):
         timeout=settings.llm_timeout_seconds,
     )
     if schema is not None:
-        primary = primary.with_structured_output(schema)
+        if settings.llm_model.startswith("openai:"):
+            primary = primary.with_structured_output(
+                schema,
+                method="function_calling",
+                strict=False,
+            )
+        else:
+            primary = primary.with_structured_output(schema)
 
     if not settings.fallback_model:
         return primary
@@ -23,7 +30,14 @@ def get_llm(schema=None):
     )
 
     if schema is not None:
-        backup = backup.with_structured_output(schema)
+        if settings.fallback_model.startswith("openai:"):
+            backup = backup.with_structured_output(
+                schema,
+                method="function_calling",
+                strict=False,
+            )
+        else:
+            backup = backup.with_structured_output(schema)
 
     return primary.with_fallbacks([backup])
 
