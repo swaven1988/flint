@@ -25,7 +25,7 @@ class Settings(BaseSettings):
         description="Primary LangChain chat model identifier (provider:model)",
     )
     fallback_model: str | None = Field(
-        default="google_genai:gemini-2.5-flash",
+        default="google_genai:gemini-3.5-flash-lite",
         description="Optional fallback LangChain chat model identifier; blank disables fallback",
     )
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)

@@ -24,11 +24,10 @@
 ## 2. LLM providers: Which primary and fallback models should we use? Can we use OpenAI as primary and Gemini as fallback?
 **Answer:** **Yes.**
 - **Primary:** `openai:gpt-4o-mini`
-- **Fallback:** `google_genai:gemini-2.5-flash`
+- **Fallback:** `google_genai:gemini-3.5-flash-lite`
 - Loaded via LangChain's `init_chat_model()` + `with_fallbacks([backup])`.
 
-**Why:** `gpt-4o-mini` is fast, cheap, and very reliable for nested Pydantic `with_structured_output(PipelineSpec)`; `gemini-2.5-flash` gives strong PySpark codegen/repair failover with zero vendor lock-in.
-
+**Why:** `gpt-4o-mini` is fast, cost-effective, and supports nested Pydantic `with_structured_output(PipelineSpec)`; `gemini-3.5-flash-lite` has been successfully tested for standard responses, structured PipelineSpec generation, and automatic failover.
 ---
 
 ## 3. API contract: Can we finalize the request and response schemas today?
@@ -50,7 +49,7 @@
 | `.env` Variable | `config.py` Attribute (`settings.*`) | Type & Default | Used By (`llm.py` / SDK / Graph) |
 |---|---|---|---|
 | `FLINT_LLM_MODEL` | `settings.llm_model` | `str = "openai:gpt-4o-mini"` | `llm.py` → `init_chat_model(settings.llm_model, ...)` |
-| `FLINT_FALLBACK_MODEL` | `settings.fallback_model` | `str \| None = "google_genai:gemini-2.5-flash"` | `llm.py` → `with_fallbacks([backup])` when set |
+| `FLINT_FALLBACK_MODEL` | `settings.fallback_model` | `str \| None = "google_genai:gemini-3.5-flash-lite"` | `llm.py` → `with_fallbacks([backup])` when set |
 | `FLINT_LLM_TEMPERATURE` | `settings.llm_temperature` | `float = 0.0` | `llm.py` → default `temperature` passed to `init_chat_model()` |
 | `FLINT_LLM_TIMEOUT_SECONDS` | `settings.llm_timeout_seconds` | `int = 60` | `llm.py` / `routes.py` → per-call / request timeout guard |
 | `FLINT_MAX_REPAIR_ATTEMPTS` | `settings.max_repair_attempts` | `int = 2` | `graph.py` → caps `validate_code ↺ repair_code` loop |

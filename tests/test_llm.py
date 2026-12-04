@@ -28,7 +28,7 @@ def test_get_llm_wires_primary_and_fallback(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(llm_module, "init_chat_model", fake_init)
     monkeypatch.setattr(llm_module.settings, "llm_model", "openai:gpt-4o-mini")
-    monkeypatch.setattr(llm_module.settings, "fallback_model", "google_genai:gemini-2.5-flash")
+    monkeypatch.setattr(llm_module.settings, "fallback_model", "google_genai:gemini-3.5-flash-lite")
     monkeypatch.setattr(llm_module.settings, "llm_temperature", 0.0)
     monkeypatch.setattr(llm_module.settings, "llm_timeout_seconds", 60)
 
@@ -36,7 +36,7 @@ def test_get_llm_wires_primary_and_fallback(monkeypatch: pytest.MonkeyPatch) -> 
     assert result is combined_mock
     assert calls == [
         ("openai:gpt-4o-mini", 0.0, 60),
-        ("google_genai:gemini-2.5-flash", 0.0, 60),
+        ("google_genai:gemini-3.5-flash-lite", 0.0, 60),
     ]
     primary_mock.with_fallbacks.assert_called_once_with([backup_mock])
 
@@ -80,7 +80,7 @@ def test_token_usage_callback_accumulates_usage_and_model() -> None:
     gen2 = SimpleNamespace(
         message=SimpleNamespace(
             usage_metadata={"input_tokens": 20, "output_tokens": 10, "total_tokens": 30},
-            response_metadata={"model": "gemini-2.5-flash"},
+            response_metadata={"model": "gemini-3.5-flash-lite"},
         )
     )
 
@@ -92,7 +92,7 @@ def test_token_usage_callback_accumulates_usage_and_model() -> None:
         "completion_tokens": 15,
         "total_tokens": 45,
     }
-    assert cb.model_used == "gemini-2.5-flash"
+    assert cb.model_used == "gemini-3.5-flash-lite"
 
 
 @pytest.mark.integration

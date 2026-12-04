@@ -19,7 +19,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
 
     s = Settings(_env_file=None)
     assert s.llm_model == "openai:gpt-4o-mini"
-    assert s.fallback_model == "google_genai:gemini-2.5-flash"
+    assert s.fallback_model == "google_genai:gemini-3.5-flash-lite"
     assert s.llm_temperature == 0.0
     assert s.llm_timeout_seconds == 60
     assert s.max_repair_attempts == 2
