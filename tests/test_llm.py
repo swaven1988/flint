@@ -58,9 +58,14 @@ def test_get_llm_with_structured_schema(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setattr(llm_module, "init_chat_model", lambda *args, **kwargs: primary_mock)
     monkeypatch.setattr(llm_module.settings, "fallback_model", None)
+    monkeypatch.setattr(llm_module.settings, "llm_model", "openai:gpt-4o-mini")
 
     result = get_llm(schema=_DummySpec)
-    primary_mock.with_structured_output.assert_called_once_with(_DummySpec)
+    primary_mock.with_structured_output.assert_called_once_with(
+        _DummySpec,
+        method="function_calling",
+        strict=False,
+    )
     assert result is structured_primary
 
 
