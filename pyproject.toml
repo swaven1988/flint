@@ -32,6 +32,10 @@ asyncio_mode = "auto"
 markers = [
     "integration: live LLM golden prompt tests (excluded from offline CI)",
 ]
+filterwarnings = [
+    "ignore:The anyio\\.abc\\.BlockingPortal alias is deprecated:DeprecationWarning:starlette\\.testclient",
+    "ignore:The default value of `allowed_objects` will change:PendingDeprecationWarning:langgraph\\.checkpoint",
+]
 
 [dependency-groups]
 dev = [
