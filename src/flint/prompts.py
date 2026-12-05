@@ -30,6 +30,13 @@ Follow these instructions:
     Never nest target inside source or source inside target.
     Keep transformations, write_mode, partition_by,
     and assumptions at the top level.
+13. For join transformations, use the primary dataset
+    as the top-level source. Preserve the additional
+    dataset's exact location, format, and any specified
+    read options in the transformation's notes field.
+    Capture the join keys in columns and join type
+    in expression.
+    Do not omit or infer additional source paths.
 Example requirement:
 Read customers from data/customers.csv, remove duplicates
 on customer_id, and save as Parquet to data/clean/customers.
