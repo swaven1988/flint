@@ -37,6 +37,13 @@ Follow these instructions:
     Capture the join keys in columns and join type
     in expression.
     Do not omit or infer additional source paths.
+14. For ambiguous transformation requests, such as
+    "clean the data" without specific cleaning rules,
+    do not invent transformations or create placeholders.
+    Record the missing transformation details in assumptions.
+    If no concrete transformations are specified,
+    return an empty transformations list.
+    Preserve any other explicitly specified transformations.
 Example requirement:
 Read customers from data/customers.csv, remove duplicates
 on customer_id, and save as Parquet to data/clean/customers.
