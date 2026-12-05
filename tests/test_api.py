@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi.testclient import TestClient
+from google.api_core.exceptions import GoogleAPIError
 from pydantic import ValidationError
 
 from flint.api.main import create_app
@@ -210,7 +211,9 @@ def test_generate_pipeline_maps_spec_validation_error_to_422(make_api_client) ->
 
 
 def test_generate_pipeline_maps_llm_error_to_502(make_api_client) -> None:
-    client = make_api_client(_StubGraph(exc=RuntimeError("secret_api_key_must_not_leak")))
+    client = make_api_client(
+        _StubGraph(exc=GoogleAPIError("secret_api_key_must_not_leak"))
+    )
     resp = client.post(
         "/api/v1/pipelines/generate",
         json={"requirement": "Read data/raw/orders.csv and save as Parquet."},
@@ -218,9 +221,29 @@ def test_generate_pipeline_maps_llm_error_to_502(make_api_client) -> None:
     assert resp.status_code == 502
     detail = resp.json()["detail"]
     assert detail["error_code"] == "LLM_PROVIDER_ERROR"
-    assert detail["message"] == "RuntimeError"
+    assert detail["message"] == "GoogleAPIError"
     assert "secret_api_key_must_not_leak" not in resp.text
     assert detail["request_id"].startswith("req_")
+
+def test_generate_pipeline_maps_internal_error_to_500() -> None:
+    from flint.api.routes import get_pipeline_graph
+
+    app = create_app()
+    stub = _StubGraph(exc=RuntimeError("internal_error_must_not_leak"))
+    app.dependency_overrides[get_pipeline_graph] = lambda: stub
+
+    client = TestClient(app, raise_server_exceptions=False)
+    resp = client.post(
+        "/api/v1/pipelines/generate",
+        json={"requirement": "Read data/raw/orders.csv and save as Parquet."},
+    )
+
+    assert resp.status_code == 500
+    body = resp.json()
+    assert body["error_code"] == "INTERNAL_ERROR"
+    assert body["message"] == "An unexpected internal error occurred."
+    assert body["request_id"].startswith("req_")
+    assert "internal_error_must_not_leak" not in resp.text
 
 
 def test_generate_pipeline_reads_usage_and_model_from_graph_state(
