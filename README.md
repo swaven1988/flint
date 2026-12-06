@@ -10,12 +10,13 @@
 |---|---|
 | [docs/Flint_Initial_Project_Plan.docx](docs/Flint_Initial_Project_Plan.docx) | Revised M1–M5 project plan, LangGraph topology, locked `Python 3.12.x` stack, Sprint 1 cadence, and Lakshmi/Venkatesh responsibility split |
 | [docs/Flint_Sprint_Plan.xlsx](docs/Flint_Sprint_Plan.xlsx) | Interactive Excel Sprint Plan workbook (Dashboard KPIs, Sprint 1 day-by-day tracker, M2–M5 roadmap, Risks) |
+| [docs/m1_day1_qa.md](docs/m1_day1_qa.md) | Finalized M1 Day-1 Q&A (`PipelineSpec`, LLM providers, API contract, `config.py` ↔ `llm.py` env vars, LangSmith) |
 | [docs/Data_Platform_Copilot_Initial_Plan.docx](docs/Data_Platform_Copilot_Initial_Plan.docx) | Original initial proposal (kept for reference) |
 | [Google Slides Pitch & Architecture Deck](https://docs.google.com/presentation/d/16u8jihLNuIB2d12dZgNNCoUJ0YsKlCTYEe3h4x0KOM0/edit) | 10-slide executive pitch & LangChain/LangGraph architecture deck |
 
 ---
 
-## Milestone 1 Flow (Target)
+## Milestone 1 Flow (Shipped — `v0.1.0-m1`)
 
 ```text
 Requirement (NL) + optional thread_id
@@ -35,7 +36,7 @@ Requirement (NL) + optional thread_id
 
 ---
 
-## Directory Structure (M1 Target Layout)
+## Directory Structure (`v0.1.0-m1`)
 
 ```text
 flint/
@@ -61,12 +62,15 @@ flint/
 │           ├── main.py             # FastAPI app, CORS & global error handlers
 │           └── routes.py           # Core: /health, /generate | Stretch: /generate/stream, /history
 └── tests/
-    ├── conftest.py                 # Shared pytest fixtures & mocked graph/client setup
+    ├── conftest.py                 # Shared pytest fixtures & offline tracing guard
+    ├── test_config.py              # Offline config.py & FLINT_* settings tests
     ├── test_schemas.py             # Offline PipelineSpec & request/thread_id validation tests
+    ├── test_llm.py                 # Offline model factory & callback tests + live key smoke
+    ├── test_prompts.py             # Prompt integration tests
     ├── test_validators.py          # Offline AST syntax & safety validator unit tests
     ├── test_graph.py               # Offline graph routing, dry_run & repair-cap tests
-    ├── test_api.py                 # Offline FastAPI contract, error & SSE tests
-    └── test_golden_prompts.py      # 5–10 live golden NL prompts + multi-turn refinement test
+    ├── test_api.py                 # Offline FastAPI contract & error-handling tests
+    └── test_golden_prompts.py      # 6 live E2E golden NL prompts + 3-turn refinement test
 ```
 
 ---
@@ -148,6 +152,6 @@ uv run pytest -m "not integration"
 uv run pytest -m integration
 
 # Start FastAPI dev server (single worker required for M1 MemorySaver)
+# Swagger UI: http://127.0.0.1:8000/docs
 uv run uvicorn flint.api.main:app --reload --workers 1
 ```
-# flint
