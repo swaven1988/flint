@@ -7,6 +7,9 @@ from functools import lru_cache
 from typing import Any, Protocol
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from google.api_core.exceptions import GoogleAPIError
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
+from openai import APIError
 from pydantic import ValidationError
 
 from flint.config import settings
@@ -111,9 +114,9 @@ async def generate_pipeline(
                 request_id=request_id,
             ).model_dump(),
         ) from exc
-    except Exception as exc:
+    except (APIError, GoogleAPIError, ChatGoogleGenerativeAIError) as exc:
         raise HTTPException(
-            status_code=502,
+           status_code=502,
             detail=ErrorResponse(
                 error_code="LLM_PROVIDER_ERROR",
                 message=type(exc).__name__,
