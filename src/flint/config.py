@@ -30,10 +30,26 @@ class Settings(BaseSettings):
     )
     llm_temperature: float = Field(default=0.0, ge=0.0, le=2.0)
     llm_timeout_seconds: int = Field(default=60, ge=1, le=600)
+    request_timeout_seconds: int = Field(default=120, ge=5, le=600)
 
     # LangGraph execution guardrails
     max_repair_attempts: int = Field(default=2, ge=0, le=5)
     recursion_limit: int = Field(default=12, ge=4, le=50)
+
+    # M2 Hybrid Schema RAG & Postgres + pgvector configuration
+    database_url: str = Field(
+        default="postgresql+psycopg://flint:flint@localhost:5432/flint",
+        description="Postgres + pgvector connection URL (used by M2 RAG and M3 checkpointer)",
+    )
+    embedding_model: str = Field(
+        default="openai:text-embedding-3-small",
+        description="Embedding model identifier for DDL & org policy vector indexing",
+    )
+    vector_collection_name: str = Field(
+        default="flint_catalog",
+        description="pgvector collection name for indexed catalog DDLs and org policies",
+    )
+    rag_top_k: int = Field(default=5, ge=1, le=20)
 
     @field_validator("fallback_model", mode="before")
     @classmethod

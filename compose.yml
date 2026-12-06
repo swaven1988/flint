@@ -1,0 +1,22 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: flint-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${FLINT_POSTGRES_USER:-flint}
+      POSTGRES_PASSWORD: ${FLINT_POSTGRES_PASSWORD:-flint}
+      POSTGRES_DB: ${FLINT_POSTGRES_DB:-flint}
+    ports:
+      - "${FLINT_POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - flint_pgdata:/var/lib/postgresql/data
+      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${FLINT_POSTGRES_USER:-flint} -d ${FLINT_POSTGRES_DB:-flint}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  flint_pgdata:

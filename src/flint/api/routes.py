@@ -6,10 +6,12 @@ import uuid
 from functools import lru_cache
 from typing import Any, Protocol
 
+from anthropic import APIError as AnthropicAPIError
 from fastapi import APIRouter, Depends, HTTPException, Request
-from google.api_core.exceptions import GoogleAPIError
+from google.genai.errors import APIError as GoogleAPIError
+from httpx import TimeoutException as HttpxTimeoutError
 from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
-from openai import APIError
+from openai import APIError, APITimeoutError
 from pydantic import ValidationError
 
 from flint.config import settings
@@ -94,7 +96,7 @@ async def generate_pipeline(
     try:
         result = await asyncio.wait_for(
             graph.ainvoke(payload, config=config),
-            timeout=settings.llm_timeout_seconds,
+            timeout=settings.request_timeout_seconds,
         )
     except ValidationError as exc:
         raise HTTPException(
@@ -105,7 +107,7 @@ async def generate_pipeline(
                 request_id=request_id,
             ).model_dump(),
         ) from exc
-    except TimeoutError as exc:
+    except (TimeoutError, APITimeoutError, HttpxTimeoutError) as exc:
         raise HTTPException(
             status_code=502,
             detail=ErrorResponse(
@@ -114,9 +116,9 @@ async def generate_pipeline(
                 request_id=request_id,
             ).model_dump(),
         ) from exc
-    except (APIError, GoogleAPIError, ChatGoogleGenerativeAIError) as exc:
+    except (APIError, AnthropicAPIError, GoogleAPIError, ChatGoogleGenerativeAIError) as exc:
         raise HTTPException(
-           status_code=502,
+            status_code=502,
             detail=ErrorResponse(
                 error_code="LLM_PROVIDER_ERROR",
                 message=type(exc).__name__,

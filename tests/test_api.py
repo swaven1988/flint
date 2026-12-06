@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any
 
 from fastapi.testclient import TestClient
-from google.api_core.exceptions import GoogleAPIError
+from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
 from pydantic import ValidationError
 
 from flint.api.main import create_app
@@ -212,7 +212,7 @@ def test_generate_pipeline_maps_spec_validation_error_to_422(make_api_client) ->
 
 def test_generate_pipeline_maps_llm_error_to_502(make_api_client) -> None:
     client = make_api_client(
-        _StubGraph(exc=GoogleAPIError("secret_api_key_must_not_leak"))
+        _StubGraph(exc=ChatGoogleGenerativeAIError("secret_api_key_must_not_leak"))
     )
     resp = client.post(
         "/api/v1/pipelines/generate",
@@ -221,7 +221,7 @@ def test_generate_pipeline_maps_llm_error_to_502(make_api_client) -> None:
     assert resp.status_code == 502
     detail = resp.json()["detail"]
     assert detail["error_code"] == "LLM_PROVIDER_ERROR"
-    assert detail["message"] == "GoogleAPIError"
+    assert detail["message"] == "ChatGoogleGenerativeAIError"
     assert "secret_api_key_must_not_leak" not in resp.text
     assert detail["request_id"].startswith("req_")
 
@@ -281,7 +281,7 @@ def test_generate_pipeline_reads_usage_and_model_from_graph_state(
 
 
 def test_generate_pipeline_maps_timeout_to_502(make_api_client, monkeypatch) -> None:
-    monkeypatch.setattr(settings, "llm_timeout_seconds", 0.05)
+    monkeypatch.setattr(settings, "request_timeout_seconds", 0.05)
     client = make_api_client(_StubGraph(delay_seconds=0.3))
     resp = client.post(
         "/api/v1/pipelines/generate",
