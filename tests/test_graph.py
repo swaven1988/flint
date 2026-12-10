@@ -7,25 +7,44 @@ from flint.graph import build_pipeline_graph
 from flint.schemas import PipelineSpec
 
 
-def test_successful_pipeline_generation():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Remove duplicate orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-        transformations=[
+def _orders_spec(*, with_dedup: bool = True) -> PipelineSpec:
+    transformations = (
+        [
             {
                 "operation": "deduplicate",
+                "inputs": ["orders"],
+                "output": "orders_dedup",
                 "columns": ["order_id"],
             }
-        ],
+        ]
+        if with_dedup
+        else []
     )
+    target_input = "orders_dedup" if with_dedup else "orders"
+    return PipelineSpec(
+        job_name="orders_pipeline",
+        description="Remove duplicate orders and save as Parquet",
+        sources=[
+            {
+                "name": "orders",
+                "format": "csv",
+                "location": "data/raw/orders.csv",
+            }
+        ],
+        targets=[
+            {
+                "name": "orders_curated",
+                "input": target_input,
+                "format": "parquet",
+                "location": "data/curated/orders",
+            }
+        ],
+        transformations=transformations,
+    )
+
+
+def test_successful_pipeline_generation():
+    spec = _orders_spec(with_dedup=True)
 
     generated_code = """
 from pyspark.sql import SparkSession
@@ -52,8 +71,7 @@ spark.stop()
         result = graph.invoke(
             {
                 "requirement": (
-                    "Read orders CSV, remove duplicates "
-                    "on order_id, and save as Parquet."
+                    "Read orders CSV, remove duplicates on order_id, and save as Parquet."
                 ),
                 "target_language": "pyspark",
                 "platform": "local",
@@ -71,19 +89,10 @@ spark.stop()
     assert result["validation"].syntax_valid is True
     assert result["repair_attempts"] == 0
     assert mock_get_llm.call_count == 2
+
+
 def test_dry_run_skips_code_generation():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Read orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-    )
+    spec = _orders_spec(with_dedup=False)
 
     mock_parser = MagicMock()
     mock_parser.invoke.return_value = spec
@@ -112,25 +121,10 @@ def test_dry_run_skips_code_generation():
     assert result["validation"] is None
     assert result["repair_attempts"] == 0
     assert mock_get_llm.call_count == 1
+
+
 def test_successful_code_repair():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Remove duplicate orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-        transformations=[
-            {
-                "operation": "deduplicate",
-                "columns": ["order_id"],
-            }
-        ],
-    )
+    spec = _orders_spec(with_dedup=True)
 
     invalid_code = 'df = df.dropDuplicates(["order_id"]'
 
@@ -178,19 +172,10 @@ spark.stop()
     assert result["validation"].syntax_valid is True
     assert result["repair_attempts"] == 1
     assert mock_get_llm.call_count == 3
+
+
 def test_maximum_repair_attempts():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Remove duplicate orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-    )
+    spec = _orders_spec(with_dedup=False)
 
     invalid_code = 'df = df.dropDuplicates(["order_id"]'
 
@@ -235,25 +220,10 @@ def test_maximum_repair_attempts():
     assert result["repair_attempts"] == 2
     assert mock_get_llm.call_count == 4
     assert mock_repair.invoke.call_count == 2
+
+
 def test_multi_turn_refinement():
-    original_spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Remove duplicate orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-        transformations=[
-            {
-                "operation": "deduplicate",
-                "columns": ["order_id"],
-            }
-        ],
-    )
+    original_spec = _orders_spec(with_dedup=True)
 
     refined_spec = PipelineSpec.model_validate(
         {
@@ -261,12 +231,24 @@ def test_multi_turn_refinement():
             "transformations": [
                 {
                     "operation": "deduplicate",
+                    "inputs": ["orders"],
+                    "output": "orders_dedup",
                     "columns": ["order_id"],
                 },
                 {
                     "operation": "filter",
+                    "inputs": ["orders_dedup"],
+                    "output": "orders_filtered",
                     "expression": "amount > 100",
                 },
+            ],
+            "targets": [
+                {
+                    "name": "orders_curated",
+                    "input": "orders_filtered",
+                    "format": "parquet",
+                    "location": "data/curated/orders",
+                }
             ],
         }
     )
@@ -311,8 +293,8 @@ def test_multi_turn_refinement():
     assert first_result["spec"] == original_spec
     assert second_result["spec"] == refined_spec
     assert len(second_result["spec"].transformations) == 2
-    assert second_result["spec"].source == original_spec.source
-    assert second_result["spec"].target == original_spec.target
+    assert second_result["spec"].sources == original_spec.sources
+    assert second_result["spec"].targets[0].location == original_spec.targets[0].location
     assert mock_get_llm.call_count == 2
 
     second_messages = mock_parser.invoke.call_args_list[1].args[0]
@@ -321,19 +303,10 @@ def test_multi_turn_refinement():
     assert "Previous PipelineSpec:" in second_prompt
     assert original_spec.model_dump_json(indent=2) in second_prompt
     assert "Also filter orders where amount > 100." in second_prompt
+
+
 def test_per_request_state_reset():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Read orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-    )
+    spec = _orders_spec(with_dedup=False)
 
     def parse_response(messages, config):
         callback = config["callbacks"][0]
@@ -414,19 +387,10 @@ def test_per_request_state_reset():
     assert second_result["token_usage"].total_tokens == 150
     assert second_result["model_used"] == "mock-parser"
     assert second_result["spec"] == spec
+
+
 def test_recursion_limit_enforcement():
-    spec = PipelineSpec(
-        job_name="orders_pipeline",
-        description="Read orders and save as Parquet",
-        source={
-            "format": "csv",
-            "location": "data/raw/orders.csv",
-        },
-        target={
-            "format": "parquet",
-            "location": "data/curated/orders",
-        },
-    )
+    spec = _orders_spec(with_dedup=False)
 
     mock_parser = MagicMock()
     mock_parser.invoke.return_value = spec
@@ -466,6 +430,8 @@ def test_recursion_limit_enforcement():
                     "recursion_limit": 4,
                 },
             )
+
+
 @pytest.mark.integration
 def test_live_pipeline_generation():
     graph = build_pipeline_graph()
@@ -490,8 +456,8 @@ def test_live_pipeline_generation():
     )
 
     assert isinstance(result["spec"], PipelineSpec)
-    assert result["spec"].source.format == "csv"
-    assert result["spec"].target.format == "parquet"
+    assert result["spec"].sources[0].format == "csv"
+    assert result["spec"].targets[0].format == "parquet"
     assert result["spec"].transformations[0].operation == "deduplicate"
     assert result["spec"].transformations[0].columns == ["order_id"]
 
@@ -500,13 +466,3 @@ def test_live_pipeline_generation():
     assert result["validation"].passed is True
     assert result["token_usage"].total_tokens > 0
     assert result["model_used"]
-
-    print("\nGenerated PipelineSpec:")
-    print(result["spec"].model_dump_json(indent=2))
-
-    print("\nGenerated PySpark code:")
-    print(result["code"])
-
-    print("\nToken usage:", result["token_usage"])
-    print("Model used:", result["model_used"])
-    print("Repair attempts:", result["repair_attempts"])

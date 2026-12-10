@@ -8,7 +8,14 @@ from fastapi.testclient import TestClient
 
 from flint.api.main import create_app
 from flint.api.routes import get_pipeline_graph
-from flint.schemas import DataEndpoint, PipelineSpec, TransformationStep, ValidationReport
+from flint.schemas import (
+    DataEndpoint,
+    KeyValueOption,
+    PipelineSpec,
+    TargetEndpoint,
+    TransformationStep,
+    ValidationReport,
+)
 
 
 @pytest.fixture(autouse=True)
@@ -26,14 +33,32 @@ def sample_spec() -> PipelineSpec:
     return PipelineSpec(
         job_name="orders_csv_dedup_to_parquet",
         description="Read orders CSV, remove duplicate order_id rows, and write Parquet.",
-        source=DataEndpoint(
-            format="csv",
-            location="data/raw/orders.csv",
-            options={"header": "true", "inferSchema": "true"},
-        ),
-        target=DataEndpoint(format="parquet", location="data/curated/orders"),
+        sources=[
+            DataEndpoint(
+                name="orders",
+                format="csv",
+                location="data/raw/orders.csv",
+                options=[
+                    KeyValueOption(key="header", value="true"),
+                    KeyValueOption(key="inferSchema", value="true"),
+                ],
+            )
+        ],
+        targets=[
+            TargetEndpoint(
+                name="orders_curated",
+                input="orders_dedup",
+                format="parquet",
+                location="data/curated/orders",
+            )
+        ],
         transformations=[
-            TransformationStep(operation="deduplicate", columns=["order_id"]),
+            TransformationStep(
+                operation="deduplicate",
+                inputs=["orders"],
+                output="orders_dedup",
+                columns=["order_id"],
+            ),
         ],
         assumptions=["CSV includes header row", "Defaulted write_mode to overwrite"],
     )
