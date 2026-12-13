@@ -6,6 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from flint.api.catalog_routes import router as catalog_router
 from flint.api.routes import router
 from flint.schemas import ErrorResponse
 
@@ -39,6 +40,7 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content=envelope.model_dump())
 
     app.include_router(router)
+    app.include_router(catalog_router)
     return app
 
 

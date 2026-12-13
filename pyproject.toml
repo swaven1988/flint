@@ -22,6 +22,9 @@ dependencies = [
     "uvicorn[standard]>=0.32,<0.33",
 ]
 
+[project.scripts]
+flint = "flint.cli:app"
+
 [build-system]
 requires = ["uv_build>=0.12.9,<0.13.0"]
 build-backend = "uv_build"
