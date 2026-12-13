@@ -50,6 +50,12 @@ class Settings(BaseSettings):
         description="pgvector collection name for indexed catalog DDLs and org policies",
     )
     rag_top_k: int = Field(default=5, ge=1, le=20)
+    rag_score_threshold: float | None = Field(
+    default=None,
+    ge=0.0,
+    le=1.0,
+    description="Optional minimum relevance score for semantic retrieval",
+)
 
     @field_validator("fallback_model", mode="before")
     @classmethod
