@@ -618,3 +618,69 @@ def test_retrieve_context_live_semantic():
 
     assert "sales.orders" in vector_names
     assert "sales.customers" in vector_names
+
+def test_retrieve_context_raw_file_with_matching_table_name():
+    vector_store = MagicMock()
+
+    with (
+        patch("flint.rag.retriever.psycopg.connect"),
+        patch(
+            "flint.rag.retriever.is_catalog_empty",
+            return_value=False,
+        ),
+        patch(
+            "flint.rag.retriever.extract_short_names",
+            return_value=["orders"],
+        ),
+        patch(
+            "flint.rag.retriever.lookup_short_name",
+            return_value=TableSchema(
+                full_name="sales.orders",
+                match_type="exact",
+            ),
+        ),
+        patch(
+            "flint.rag.retriever.lookup_table",
+            return_value=None,
+        ),
+    ):
+        result = retrieve_context(
+            "Read orders from data/raw/orders.csv, "
+            "remove duplicates on order_id, and save "
+            "as Parquet to data/curated/orders.",
+            vector_store=vector_store,
+        )
+
+    assert result == {
+        "schema_context": [],
+        "policy_context": [],
+    }
+
+    vector_store.similarity_search.assert_not_called()
+    vector_store.similarity_search_with_relevance_scores.assert_not_called()
+def test_retrieve_exact_schemas_mixed_file_and_table():
+    conn = MagicMock()
+
+    customers = TableSchema(
+        full_name="sales.customers",
+        match_type="exact",
+    )
+
+    with (
+        patch(
+            "flint.rag.retriever.lookup_table",
+            side_effect=lambda conn, name: (
+                customers if name == "sales.customers" else None
+            ),
+        ),
+        patch(
+            "flint.rag.retriever.extract_short_names",
+        ) as mock_short_names,
+    ):
+        result = retrieve_exact_schemas(
+            conn,
+            "Join data/raw/orders.csv with sales.customers",
+        )
+
+    assert result == [customers]
+    mock_short_names.assert_not_called()

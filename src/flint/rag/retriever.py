@@ -154,11 +154,12 @@ def retrieve_exact_schemas(
         if schema is not None:
             schemas[schema.full_name] = schema
 
-    for name in extract_short_names(conn, requirement):
-        schema = lookup_short_name(conn, name)
+    if not contains_raw_file_reference(requirement):
+        for name in extract_short_names(conn, requirement):
+            schema = lookup_short_name(conn, name)
 
-        if schema is not None:
-            schemas[schema.full_name] = schema
+            if schema is not None:
+                schemas[schema.full_name] = schema
 
     return list(schemas.values())
 
