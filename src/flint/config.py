@@ -41,6 +41,12 @@ class Settings(BaseSettings):
         default="postgresql+psycopg://flint:flint@localhost:5432/flint",
         description="Postgres + pgvector connection URL (used by M2 RAG and M3 checkpointer)",
     )
+    database_connect_timeout_seconds: int = Field(
+        default=3,
+        ge=1,
+        le=60,
+        description="Postgres connect timeout; retrieval falls back to empty context when exceeded",
+    )
     embedding_model: str = Field(
         default="openai:text-embedding-3-small",
         description="Embedding model identifier for DDL & org policy vector indexing",
@@ -51,11 +57,11 @@ class Settings(BaseSettings):
     )
     rag_top_k: int = Field(default=5, ge=1, le=20)
     rag_score_threshold: float | None = Field(
-    default=None,
-    ge=0.0,
-    le=1.0,
-    description="Optional minimum relevance score for semantic retrieval",
-)
+        default=None,
+        ge=0.0,
+        le=1.0,
+        description="Optional minimum relevance score for semantic retrieval",
+    )
 
     @field_validator("fallback_model", mode="before")
     @classmethod
