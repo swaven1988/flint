@@ -11,6 +11,7 @@ from flint.prompts import (
     GENERATE_SQL_PROMPT,
     PARSE_SPEC_PROMPT,
     REPAIR_CODE_PROMPT,
+    REPAIR_DAG_PROMPT,
     REPAIR_SQL_PROMPT,
 )
 from flint.schemas import PipelineSpec
@@ -194,6 +195,14 @@ def test_parser_example_matches_schema():
 def test_dag_prompt_contract():
     assert "SparkSubmitOperator" in GENERATE_DAG_PROMPT
     assert "DAG(...)" in GENERATE_DAG_PROMPT
+
+
+def test_repair_dag_prompt_contract():
+    assert REPAIR_DAG_PROMPT != GENERATE_DAG_PROMPT
+    assert "failed static validation" in REPAIR_DAG_PROMPT
+    assert "validation errors" in REPAIR_DAG_PROMPT
+    assert "SparkSubmitOperator" in REPAIR_DAG_PROMPT
+    assert "DAG(...)" in REPAIR_DAG_PROMPT
 
 
 # --------------------------------------------------

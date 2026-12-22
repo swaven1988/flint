@@ -1,5 +1,6 @@
 """Hybrid retrieval of catalog table schemas and organizational policies."""
 
+import logging
 import re
 from typing import Protocol
 
@@ -9,6 +10,8 @@ from langchain_core.documents import Document
 from flint.config import settings
 from flint.rag.ingest import to_libpq_dsn
 from flint.schemas import ColumnSchema, PolicyRule, TableSchema
+
+logger = logging.getLogger(__name__)
 
 
 class VectorStoreReader(Protocol):
@@ -315,6 +318,15 @@ def contains_raw_file_reference(requirement: str) -> bool:
 
     return bool(re.search(pattern, requirement, re.IGNORECASE))
 
+def empty_context() -> dict[str, list[TableSchema] | list[PolicyRule]]:
+    """Return the minimal-mode retrieval result (no catalog grounding)."""
+
+    return {
+        "schema_context": [],
+        "policy_context": [],
+    }
+
+
 def retrieve_context(
     requirement: str,
     *,
@@ -322,52 +334,64 @@ def retrieve_context(
     vector_store: VectorStoreReader | None = None,
     top_k: int | None = None,
 ) -> dict[str, list[TableSchema] | list[PolicyRule]]:
-    """Retrieve table schemas and organizational policies."""
+    """Retrieve table schemas and organizational policies.
+
+    Falls back to empty context (minimal mode) when Postgres is unreachable,
+    so schema-free prompts keep working without Docker and requests never hang
+    on a dead database (bounded by ``database_connect_timeout_seconds``).
+    """
 
     k = settings.rag_top_k if top_k is None else top_k
 
-    with psycopg.connect(
-        to_libpq_dsn(settings.database_url)
-    ) as conn:
-
-        if is_catalog_empty(conn):
-            return {
-                "schema_context": [],
-                "policy_context": [],
-            }
-
-        exact_schemas = retrieve_exact_schemas(
-            conn, requirement, catalog_tables
+    try:
+        with psycopg.connect(
+            to_libpq_dsn(settings.database_url),
+            connect_timeout=settings.database_connect_timeout_seconds,
+        ) as conn:
+            return _retrieve_with_connection(
+                conn, requirement, catalog_tables, vector_store, k
+            )
+    except psycopg.OperationalError as exc:
+        logger.warning(
+            "Catalog database unavailable; continuing without catalog "
+            "grounding (minimal mode): %s",
+            exc,
         )
+        return empty_context()
 
-        if not exact_schemas and contains_raw_file_reference(requirement):
-         return {
-        "schema_context": [],
-        "policy_context": [],
+
+def _retrieve_with_connection(
+    conn: psycopg.Connection,
+    requirement: str,
+    catalog_tables: list[str] | None,
+    vector_store: VectorStoreReader | None,
+    k: int,
+) -> dict[str, list[TableSchema] | list[PolicyRule]]:
+    """Run hybrid retrieval on an open catalog connection."""
+
+    if is_catalog_empty(conn):
+        return empty_context()
+
+    exact_schemas = retrieve_exact_schemas(conn, requirement, catalog_tables)
+
+    if not exact_schemas and contains_raw_file_reference(requirement):
+        return empty_context()
+
+    if not exact_schemas and (
+        catalog_tables or extract_qualified_names(requirement)
+    ):
+        return empty_context()
+
+    if vector_store is None:
+        vector_store = create_vector_reader()
+
+    semantic_schemas = retrieve_semantic_schemas(
+        conn, vector_store, requirement, k
+    )
+
+    policies = retrieve_semantic_policies(conn, vector_store, requirement, k)
+
+    return {
+        "schema_context": merge_schemas(exact_schemas, semantic_schemas),
+        "policy_context": policies,
     }
-        if not exact_schemas and (
-    catalog_tables or extract_qualified_names(requirement)
-):
-            return {
-                "schema_context": [],
-                "policy_context":[],
-            }
-            
-
-        if vector_store is None:
-            vector_store = create_vector_reader()
-
-        semantic_schemas = retrieve_semantic_schemas(
-            conn, vector_store, requirement, k
-        )
-
-        policies = retrieve_semantic_policies(
-            conn, vector_store, requirement, k
-        )
-
-        return {
-            "schema_context": merge_schemas(
-                exact_schemas, semantic_schemas
-            ),
-            "policy_context": policies,
-        }
