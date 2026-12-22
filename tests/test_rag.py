@@ -6,6 +6,8 @@ from langchain_core.documents import Document
 from flint.rag.retriever import (
     contains_raw_file_reference,
     extract_qualified_names,
+    find_raw_file_references,
+    input_file_dataset_names,
     lookup_policy,
     lookup_short_name,
     lookup_table,
@@ -658,29 +660,189 @@ def test_retrieve_context_raw_file_with_matching_table_name():
 
     vector_store.similarity_search.assert_not_called()
     vector_store.similarity_search_with_relevance_scores.assert_not_called()
-def test_retrieve_exact_schemas_mixed_file_and_table():
+
+
+# --------------------------------------------------
+# Raw input vs output file references (PR #15 follow-up)
+# --------------------------------------------------
+
+ORDERS = TableSchema(full_name="sales.orders", match_type="exact")
+CUSTOMERS = TableSchema(full_name="sales.customers", match_type="exact")
+SHORT_NAME_TABLES = {"orders": ORDERS, "customers": CUSTOMERS}
+
+
+@pytest.mark.parametrize(
+    ("requirement", "expected"),
+    [
+        (
+            "Read orders from data/raw/orders.csv, remove duplicates on "
+            "order_id, and save as Parquet to data/curated/orders.parquet",
+            [
+                ("data/raw/orders.csv", "input"),
+                ("data/curated/orders.parquet", "output"),
+            ],
+        ),
+        (
+            "Read the orders table and write to data/curated/orders.parquet",
+            [("data/curated/orders.parquet", "output")],
+        ),
+        (
+            "Load data/raw/orders.csv into sales.orders",
+            [("data/raw/orders.csv", "input")],
+        ),
+        (
+            "Use s3://lake/out/orders.parquet as the target",
+            [("s3://lake/out/orders.parquet", "output")],
+        ),
+        (
+            "Convert ORDERS.CSV to parquet",
+            [("ORDERS.CSV", "input")],
+        ),
+        (
+            "Join data/raw/orders.csv with data/raw/customers.json and "
+            "save to s3://lake/curated/orders/",
+            [
+                ("data/raw/orders.csv", "input"),
+                ("data/raw/customers.json", "input"),
+                ("s3://lake/curated/orders/", "output"),
+            ],
+        ),
+        (
+            "Read the orders table -> data/curated/orders.parquet",
+            [("data/curated/orders.parquet", "output")],
+        ),
+        (
+            "Read sales.orders. Then write the result to data/out/orders.csv",
+            [("data/out/orders.csv", "output")],
+        ),
+    ],
+)
+def test_find_raw_file_references_infers_direction(requirement, expected):
+    assert find_raw_file_references(requirement) == expected
+
+
+@pytest.mark.parametrize(
+    ("requirement", "expected"),
+    [
+        ("Read s3://lake/raw/orders_2024.parquet", {"orders_2024", "orders", "2024"}),
+        ("Read s3://lake/raw/customers/ and dedupe", {"customers"}),
+        ("Read the orders table and save to data/curated/orders.parquet", set()),
+    ],
+)
+def test_input_file_dataset_names(requirement, expected):
+    assert input_file_dataset_names(requirement) == expected
+
+
+@pytest.mark.parametrize(
+    ("requirement", "short_names", "expected"),
+    [
+        # Regression from the first PR #15 version: an OUTPUT file must not
+        # hide the catalog table being read.
+        (
+            "Read the orders table, deduplicate on order_id and write to "
+            "data/curated/orders.parquet",
+            ["orders"],
+            [ORDERS],
+        ),
+        # Original bug: a raw INPUT file named like a table must not pull in
+        # the catalog table (and its PII policies).
+        (
+            "Read orders from data/raw/orders.csv, remove duplicates on "
+            "order_id, and save as Parquet to data/curated/orders.",
+            ["orders"],
+            [],
+        ),
+        # Mixed file + unqualified table: only the name tied to the input file
+        # is skipped, other catalog tables are still matched.
+        (
+            "Join data/raw/orders.csv with customers and save to "
+            "data/curated/enriched.parquet",
+            ["orders", "customers"],
+            [CUSTOMERS],
+        ),
+        # An explicit "<name> table" reference always wins.
+        (
+            "Read data/raw/orders.csv and enrich it with the orders table",
+            ["orders"],
+            [ORDERS],
+        ),
+    ],
+)
+def test_retrieve_exact_schemas_raw_file_scoping(requirement, short_names, expected):
     conn = MagicMock()
 
-    customers = TableSchema(
-        full_name="sales.customers",
-        match_type="exact",
-    )
+    with (
+        patch("flint.rag.retriever.lookup_table", return_value=None),
+        patch(
+            "flint.rag.retriever.extract_short_names",
+            return_value=short_names,
+        ),
+        patch(
+            "flint.rag.retriever.lookup_short_name",
+            side_effect=lambda conn, name: SHORT_NAME_TABLES.get(name),
+        ),
+    ):
+        result = retrieve_exact_schemas(conn, requirement)
+
+    assert result == expected
+
+
+def test_retrieve_exact_schemas_mixed_file_and_qualified_table():
+    conn = MagicMock()
 
     with (
         patch(
             "flint.rag.retriever.lookup_table",
             side_effect=lambda conn, name: (
-                customers if name == "sales.customers" else None
+                CUSTOMERS if name == "sales.customers" else None
             ),
         ),
         patch(
             "flint.rag.retriever.extract_short_names",
-        ) as mock_short_names,
+            return_value=["orders"],
+        ),
+        patch(
+            "flint.rag.retriever.lookup_short_name",
+            side_effect=lambda conn, name: SHORT_NAME_TABLES.get(name),
+        ),
     ):
         result = retrieve_exact_schemas(
             conn,
             "Join data/raw/orders.csv with sales.customers",
         )
 
-    assert result == [customers]
-    mock_short_names.assert_not_called()
+    assert result == [CUSTOMERS]
+
+
+def test_retrieve_context_output_file_only_still_uses_semantic_search():
+    vector_store = MagicMock()
+    semantic = TableSchema(full_name="sales.transactions", match_type="vector")
+
+    with (
+        patch("flint.rag.retriever.psycopg.connect"),
+        patch("flint.rag.retriever.is_catalog_empty", return_value=False),
+        patch("flint.rag.retriever.extract_short_names", return_value=[]),
+        patch("flint.rag.retriever.lookup_table", return_value=None),
+        patch(
+            "flint.rag.retriever.retrieve_semantic_schemas",
+            return_value=[semantic],
+        ) as mock_semantic,
+        patch("flint.rag.retriever.retrieve_semantic_policies", return_value=[]),
+    ):
+        result = retrieve_context(
+            "Aggregate daily transaction totals and write to "
+            "data/out/daily_totals.parquet",
+            vector_store=vector_store,
+        )
+
+    mock_semantic.assert_called_once()
+    assert result["schema_context"] == [semantic]
+
+
+def test_extract_qualified_names_ignores_file_paths():
+    requirement = (
+        "Join data/raw/orders.csv with sales.customers and write to "
+        "s3://lake/out/daily_totals.parquet"
+    )
+
+    assert extract_qualified_names(requirement) == ["sales.customers"]
