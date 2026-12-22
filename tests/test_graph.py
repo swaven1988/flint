@@ -10,6 +10,7 @@ from flint.prompts import (
     GENERATE_CODE_PROMPT,
     GENERATE_DAG_PROMPT,
     GENERATE_SQL_PROMPT,
+    REPAIR_DAG_PROMPT,
     REPAIR_SQL_PROMPT,
 )
 from flint.schemas import (
@@ -468,12 +469,8 @@ def test_parallel_artifact_generation():
     spec = _orders_spec(with_dedup=True)
 
     generated_outputs = {
-        GENERATE_CODE_PROMPT: (
-            'df = df.dropDuplicates(["order_id"])'
-        ),
-        GENERATE_SQL_PROMPT: (
-            "SELECT DISTINCT order_id FROM orders"
-        ),
+        GENERATE_CODE_PROMPT: ('df = df.dropDuplicates(["order_id"])'),
+        GENERATE_SQL_PROMPT: ("SELECT DISTINCT order_id FROM orders"),
         GENERATE_DAG_PROMPT: """
 from airflow import DAG
 from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
@@ -561,9 +558,7 @@ def test_selective_artifact_generation():
     mock_parser.invoke.return_value = spec
 
     mock_generator = MagicMock()
-    mock_generator.invoke.return_value.content = (
-        "SELECT DISTINCT order_id FROM orders"
-    )
+    mock_generator.invoke.return_value.content = "SELECT DISTINCT order_id FROM orders"
 
     with patch(
         "flint.graph.get_llm",
@@ -604,9 +599,7 @@ def test_independent_artifact_repair():
     spec = _orders_spec(with_dedup=True)
 
     generated_outputs = {
-        GENERATE_CODE_PROMPT: (
-            'df = df.dropDuplicates(["order_id"])'
-        ),
+        GENERATE_CODE_PROMPT: ('df = df.dropDuplicates(["order_id"])'),
         GENERATE_SQL_PROMPT: "SELECT (",
         REPAIR_SQL_PROMPT: "SELECT (",
     }
@@ -663,16 +656,77 @@ def test_independent_artifact_repair():
     assert artifacts["sql"].validation.passed is False
     assert artifacts["sql"].repair_attempts == 2
 
-    prompts_used = [
-        call.args[0][0][1]
-        for call in mock_generator.invoke.call_args_list
-    ]
+    prompts_used = [call.args[0][0][1] for call in mock_generator.invoke.call_args_list]
 
     assert prompts_used.count(GENERATE_CODE_PROMPT) == 1
     assert prompts_used.count(GENERATE_SQL_PROMPT) == 1
     assert prompts_used.count(REPAIR_SQL_PROMPT) == 2
 
     assert mock_get_llm.call_count == 5
+
+
+def test_dag_repair_uses_dedicated_repair_prompt():
+    spec = _orders_spec(with_dedup=True)
+
+    valid_dag = """
+from airflow import DAG
+from airflow.providers.apache.spark.operators.spark_submit import SparkSubmitOperator
+
+with DAG(dag_id="orders_pipeline") as dag:
+    spark_task = SparkSubmitOperator(
+        task_id="process_orders",
+        application="orders_pipeline.py",
+    )
+"""
+
+    generated_outputs = {
+        GENERATE_DAG_PROMPT: "with DAG(",
+        REPAIR_DAG_PROMPT: valid_dag,
+    }
+
+    mock_parser = MagicMock()
+    mock_parser.invoke.return_value = spec
+
+    def generate_response(messages, config):
+        response = MagicMock()
+        response.content = generated_outputs[messages[0][1]]
+        return response
+
+    mock_generator = MagicMock()
+    mock_generator.invoke.side_effect = generate_response
+
+    def mock_llm(schema=None):
+        if schema is PipelineSpec:
+            return mock_parser
+
+        return mock_generator
+
+    with (
+        patch("flint.graph.get_llm", side_effect=mock_llm),
+        patch("flint.graph.settings.max_repair_attempts", 2),
+    ):
+        graph = build_pipeline_graph()
+
+        result = graph.invoke(
+            {
+                "requirement": "Generate an Airflow DAG for orders.",
+                "artifact_types": ["airflow_dag"],
+                "dry_run": False,
+            },
+            config={
+                "configurable": {"thread_id": "test_dag_repair_prompt"},
+                "recursion_limit": 12,
+            },
+        )
+
+    artifact = result["artifacts"]["airflow_dag"]
+
+    assert artifact.validation.passed is True
+    assert artifact.repair_attempts == 1
+
+    prompts_used = [call.args[0][0][1] for call in mock_generator.invoke.call_args_list]
+
+    assert prompts_used == [GENERATE_DAG_PROMPT, REPAIR_DAG_PROMPT]
 
 
 def test_parallel_token_usage_aggregation():
@@ -710,9 +764,7 @@ def test_parallel_token_usage_aggregation():
     def generate_response(messages, config):
         system_prompt = messages[0][1]
 
-        code, prompt_tokens, completion_tokens = (
-            generated_outputs[system_prompt]
-        )
+        code, prompt_tokens, completion_tokens = generated_outputs[system_prompt]
 
         callback = config["callbacks"][0]
         callback.prompt_tokens = prompt_tokens
@@ -799,9 +851,7 @@ def test_artifact_context_grounding(mock_retrieval):
     mock_parser.invoke.return_value = spec
 
     mock_generator = MagicMock()
-    mock_generator.invoke.return_value.content = (
-        "SELECT DISTINCT order_id FROM sales.orders"
-    )
+    mock_generator.invoke.return_value.content = "SELECT DISTINCT order_id FROM sales.orders"
 
     with patch(
         "flint.graph.get_llm",
@@ -840,12 +890,8 @@ def test_artifact_context_grounding(mock_retrieval):
     generator_input = json.loads(generator_messages[1][1])
 
     assert generator_input["PipelineSpec"] == spec.model_dump(mode="json")
-    assert generator_input["schema_context"] == [
-        table.model_dump(mode="json")
-    ]
-    assert generator_input["policy_context"] == [
-        policy.model_dump(mode="json")
-    ]
+    assert generator_input["schema_context"] == [table.model_dump(mode="json")]
+    assert generator_input["policy_context"] == [policy.model_dump(mode="json")]
 
     assert result["artifacts"]["sql"].validation.passed is True
 
@@ -884,6 +930,8 @@ def test_live_pipeline_generation():
     assert result["validation"].passed is True
     assert result["token_usage"].total_tokens > 0
     assert result["model_used"]
+
+
 def test_artifact_state_reset():
     spec = _orders_spec(with_dedup=True)
 

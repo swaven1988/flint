@@ -16,6 +16,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
         "FLINT_MAX_REPAIR_ATTEMPTS",
         "FLINT_RECURSION_LIMIT",
         "FLINT_DATABASE_URL",
+        "FLINT_DATABASE_CONNECT_TIMEOUT_SECONDS",
         "FLINT_EMBEDDING_MODEL",
         "FLINT_VECTOR_COLLECTION_NAME",
         "FLINT_RAG_TOP_K",
@@ -31,6 +32,7 @@ def test_settings_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     assert s.max_repair_attempts == 2
     assert s.recursion_limit == 12
     assert s.database_url == "postgresql+psycopg://flint:flint@localhost:5432/flint"
+    assert s.database_connect_timeout_seconds == 3
     assert s.embedding_model == "openai:text-embedding-3-small"
     assert s.vector_collection_name == "flint_catalog"
     assert s.rag_top_k == 5

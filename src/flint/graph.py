@@ -13,6 +13,7 @@ from flint.prompts import (
     GENERATE_SQL_PROMPT,
     PARSE_SPEC_PROMPT,
     REPAIR_CODE_PROMPT,
+    REPAIR_DAG_PROMPT,
     REPAIR_SQL_PROMPT,
 )
 from flint.rag.retriever import retrieve_context
@@ -39,6 +40,7 @@ def merge_artifacts(
     """Merge independently generated artifacts."""
     return {**existing, **new}
 
+
 def merge_token_usage(
     existing: TokenUsage,
     new: TokenUsage,
@@ -46,9 +48,7 @@ def merge_token_usage(
     """Combine token usage from independent graph nodes."""
     return TokenUsage(
         prompt_tokens=existing.prompt_tokens + new.prompt_tokens,
-        completion_tokens=(
-            existing.completion_tokens + new.completion_tokens
-        ),
+        completion_tokens=(existing.completion_tokens + new.completion_tokens),
         total_tokens=existing.total_tokens + new.total_tokens,
     )
 
@@ -80,6 +80,7 @@ class PipelineState(TypedDict, total=False):
 
     token_usage: Annotated[TokenUsage, merge_token_usage]
     model_used: str
+
 
 def retrieve_context_node(state: PipelineState) -> PipelineState:
     """Retrieve catalog schemas and policies before parsing."""
@@ -123,15 +124,9 @@ def parse_spec(state: PipelineState) -> PipelineState:
             "Preserve all existing requirements unless explicitly changed."
         )
 
-    schema_context = [
-        table.model_dump(mode="json")
-        for table in state.get("schema_context", [])
-    ]
+    schema_context = [table.model_dump(mode="json") for table in state.get("schema_context", [])]
 
-    policy_context = [
-        policy.model_dump(mode="json")
-        for policy in state.get("policy_context", [])
-    ]
+    policy_context = [policy.model_dump(mode="json") for policy in state.get("policy_context", [])]
 
     messages = [
         ("system", PARSE_SPEC_PROMPT),
@@ -156,11 +151,11 @@ def parse_spec(state: PipelineState) -> PipelineState:
         "code": None,
         "validation": None,
         "repair_attempts": 0,
-        "token_usage": Overwrite(
-         value=TokenUsage(**callback.get_token_usage())
-),
+        "token_usage": Overwrite(value=TokenUsage(**callback.get_token_usage())),
         "model_used": callback.model_used,
     }
+
+
 def build_artifact_prompt_input(state: PipelineState) -> str:
     """Build grounded prompt input for artifact generation."""
     spec = state.get("spec")
@@ -172,16 +167,16 @@ def build_artifact_prompt_input(state: PipelineState) -> str:
         {
             "PipelineSpec": spec.model_dump(mode="json"),
             "schema_context": [
-                table.model_dump(mode="json")
-                for table in state.get("schema_context", [])
+                table.model_dump(mode="json") for table in state.get("schema_context", [])
             ],
             "policy_context": [
-                policy.model_dump(mode="json")
-                for policy in state.get("policy_context", [])
+                policy.model_dump(mode="json") for policy in state.get("policy_context", [])
             ],
         },
         indent=2,
     )
+
+
 def invoke_artifact_llm(
     system_prompt: str,
     human_prompt: str,
@@ -208,6 +203,8 @@ def invoke_artifact_llm(
         TokenUsage(**callback.get_token_usage()),
         callback.model_used or "",
     )
+
+
 def validate_artifact(
     artifact_type: str,
     code: str,
@@ -228,6 +225,8 @@ def validate_artifact(
         return validate_dag(code)
 
     raise ValueError(f"Unsupported artifact type: {artifact_type}")
+
+
 def generate_artifact(
     state: PipelineState,
     artifact_type: str,
@@ -246,10 +245,7 @@ def generate_artifact(
     validation = validate_artifact(artifact_type, code, state)
     repair_attempts = 0
 
-    while (
-        not validation.passed
-        and repair_attempts < settings.max_repair_attempts
-    ):
+    while not validation.passed and repair_attempts < settings.max_repair_attempts:
         repair_input = (
             f"{prompt_input}\n\n"
             f"Previously generated code:\n{code}\n\n"
@@ -287,6 +283,8 @@ def generate_artifact(
         result["model_used"] = model_used
 
     return result
+
+
 def generate_pyspark(state: PipelineState) -> PipelineState:
     """Generate and validate a PySpark artifact."""
     return generate_artifact(
@@ -313,8 +311,10 @@ def generate_dag(state: PipelineState) -> PipelineState:
         state,
         artifact_type="airflow_dag",
         generation_prompt=GENERATE_DAG_PROMPT,
-        repair_prompt=GENERATE_DAG_PROMPT,
+        repair_prompt=REPAIR_DAG_PROMPT,
     )
+
+
 def finalize_artifacts(state: PipelineState) -> PipelineState:
     """Populate legacy response fields from the PySpark artifact."""
 
@@ -332,7 +332,8 @@ def finalize_artifacts(state: PipelineState) -> PipelineState:
         "code": pyspark_artifact.code,
         "validation": pyspark_artifact.validation,
         "repair_attempts": pyspark_artifact.repair_attempts,
-}
+    }
+
 
 def route_after_parse(state: PipelineState) -> str | list[Send]:
     """Dispatch requested artifacts for parallel generation."""
@@ -347,10 +348,9 @@ def route_after_parse(state: PipelineState) -> str | list[Send]:
         "airflow_dag": "generate_dag",
     }
 
-    return [
-        Send(node_mapping[artifact_type], state)
-        for artifact_type in artifact_types
-    ]
+    return [Send(node_mapping[artifact_type], state) for artifact_type in artifact_types]
+
+
 def build_pipeline_graph():
     """Build and compile the Flint pipeline generation graph."""
     workflow = StateGraph(PipelineState)
